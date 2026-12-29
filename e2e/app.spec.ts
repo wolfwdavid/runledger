@@ -89,10 +89,115 @@ test('the registry is the same after a reload', async ({ page }) => {
 });
 
 test('no fault kind is shown', async ({ page }) => {
-	await page.goto('./');
+	await ready(page);
+	await decide(page, 'r001');
 	await expect(page.locator('body')).not.toHaveText(
 		/slice-regression|latency-blowup|too-few-samples|stale-eval-set/i
 	);
 	const headers = await page.getByRole('table', { name: 'Runs' }).locator('thead th').allTextContents();
 	expect(headers.filter((header) => /fault/i.test(header))).toEqual([]);
+});
+
+async function ready(page: Page) {
+	await page.goto('./');
+	await page.locator('form[data-ready]').waitFor();
+}
+
+// Chooses a candidate, asks for the decision and returns its heading text.
+async function decide(page: Page, runId: string): Promise<string> {
+	await page.getByLabel('Candidate', { exact: true }).selectOption(runId);
+	await page.getByRole('button', { name: 'Evaluate candidate' }).click();
+	const heading = page.getByRole('heading', { name: new RegExp(`^Decision for ${runId}:`) });
+	await heading.waitFor();
+	return (await heading.textContent()) ?? '';
+}
+
+const focusOutline = (page: Page) =>
+	page.evaluate(() => {
+		const style = getComputedStyle(document.activeElement ?? document.body);
+		return [style.outlineStyle, style.outlineWidth];
+	});
+
+test('the default policy is on the page', async ({ page }) => {
+	await page.goto('./');
+	const body = await rows(page, 'Default promotion policy');
+	expect(body.map((row) => row[1])).toEqual(['90.40%', '2.0 noise bands', '150 ms', '400', 'v3']);
+});
+
+test('a decision from the keyboard alone', async ({ page }) => {
+	await ready(page);
+	const focusedId = () => page.evaluate(() => document.activeElement?.id ?? '');
+	for (let presses = 0; presses < 10 && (await focusedId()) !== 'candidate'; presses++) {
+		await page.keyboard.press('Tab');
+	}
+	expect(await focusedId()).toBe('candidate');
+	expect(await focusOutline(page)).toEqual(['solid', '3px']);
+
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
+	await expect(page.locator('#candidate')).toHaveValue('r002');
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('button', { name: 'Evaluate candidate' })).toBeFocused();
+	expect(await focusOutline(page)).toEqual(['solid', '3px']);
+	await page.keyboard.press('Enter');
+
+	await expect(
+		page.getByRole('heading', { name: /^Decision for r002: (Pass|Block)$/ })
+	).toBeVisible();
+	const checks = page.getByRole('table', { name: 'Checks' });
+	await expect(checks.locator('thead th')).toHaveText([
+		'Check',
+		'Measured',
+		'Threshold',
+		'Outcome'
+	]);
+	expect(await rows(page, 'Checks')).toHaveLength(10);
+	await expect(page.getByRole('status')).toHaveCount(1);
+	await expect(page.getByRole('status')).toHaveText(/^(r002 passes the gate\.|r002 is blocked\.)/);
+});
+
+test('evaluating with no candidate chosen is announced as an error', async ({ page }) => {
+	await ready(page);
+	await page.getByRole('button', { name: 'Evaluate candidate' }).click();
+	await expect(page.getByRole('status')).toHaveText('Choose a candidate first.');
+	await expect(page.getByRole('heading', { name: /^Decision for/ })).toHaveCount(0);
+});
+
+test("every candidate's decision is complete and consistent", async ({ page }) => {
+	test.slow();
+	await ready(page);
+	const registry = await rows(page, 'Runs');
+	for (let index = 1; index <= 60; index++) {
+		const runId = id(index);
+		const heading = await decide(page, runId);
+		const checks = await rows(page, 'Checks');
+		expect(checks, runId).toHaveLength(10);
+		const names = checks.map((row) => row[0]);
+		expect(names[0]).toBe('Overall accuracy');
+		for (const name of names.slice(1, 7)) expect(name).toMatch(/^Slice /);
+		expect(names.slice(7)).toEqual([
+			'Latency (p95)',
+			'Smallest slice sample count',
+			'Evaluation set'
+		]);
+		const outcomes = checks.map((row) => row[3]);
+		for (const outcome of outcomes) expect(outcome).toMatch(/^(Pass|Fail|Cannot be computed)/);
+		expect(heading.endsWith('Block'), runId).toBe(
+			outcomes.some((outcome) => !outcome.startsWith('Pass'))
+		);
+		for (const row of checks.slice(1, 7)) expect(row[1]).toContain('noise band');
+		for (const cell of checks.flat()) expect(cell).not.toMatch(/NaN|Infinity|undefined|null/);
+		// From the data and the rule alone: a run evaluated on the old set cannot pass.
+		if (registry[index][2] === 'v2') {
+			expect(heading.endsWith('Block'), runId).toBe(true);
+			expect(checks[9][3]).toMatch(/^Fail/);
+		}
+	}
+});
+
+test('the status region is the only one', async ({ page }) => {
+	await ready(page);
+	await expect(page.getByRole('status')).toHaveCount(1);
+	await decide(page, 'r001');
+	await expect(page.getByRole('status')).toHaveCount(1);
 });
