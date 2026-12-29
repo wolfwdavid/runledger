@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
 	import { status } from '#lib/ui/status.svelte.ts';
 	import '#lib/ui/theme.css';
@@ -12,6 +13,11 @@
 </svelte:head>
 
 <a href="#main">Skip to main content</a>
+
+<nav aria-label="Pages">
+	<a href={resolve('/')}>Registry</a>
+	<a href={resolve('/report')}>Gate report</a>
+</nav>
 
 <main id="main" tabindex="-1">
 	{@render children()}
