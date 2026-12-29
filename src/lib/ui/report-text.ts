@@ -10,3 +10,12 @@ export const KIND_NAMES: Record<string, string> = {
 	'too-few-samples': 'Metric from too few samples',
 	'stale-eval-set': 'Stale evaluation set'
 };
+
+// A check kind as a row name. The slice row stands for every slice check together.
+export const CHECK_NAMES: Record<string, string> = {
+	overall: 'Overall accuracy',
+	slice: 'Any slice',
+	latency: 'Latency (p95)',
+	samples: 'Smallest slice sample count',
+	evalSet: 'Evaluation set'
+};

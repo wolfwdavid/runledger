@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { Results } from '../src/lib/core/report.ts';
-import { KIND_NAMES, ratioText } from '../src/lib/ui/report-text.ts';
+import { checkCells } from '../src/lib/ui/checks.ts';
+import { percent } from '../src/lib/ui/format.ts';
+import { CHECK_NAMES, KIND_NAMES, ratioText } from '../src/lib/ui/report-text.ts';
 
 let failedResponses: string[];
 let consoleErrors: string[];
@@ -297,4 +299,148 @@ test('the registry still shows no fault kind after the report was visited', asyn
 		expect(text).not.toContain(kind);
 		expect(text).not.toContain(name);
 	}
+});
+
+type Entry = Results['missed'][number];
+
+// One list of the report: its count sentence, then a heading and a checks table per entry, in
+// file order. Returns the outcome cells of each table.
+async function list(
+	page: Page,
+	title: string,
+	sentence: string,
+	entries: Entry[]
+): Promise<string[][]> {
+	const region = page.getByRole('region', { name: title, exact: true });
+	await expect(region.getByRole('heading', { level: 2 })).toHaveText(title);
+	await expect(region.getByText(sentence, { exact: true })).toBeVisible();
+	await expect(region.getByRole('heading', { level: 3 })).toHaveCount(entries.length);
+	await expect(region.getByRole('table')).toHaveCount(entries.length);
+	await expect(region.getByText('None.', { exact: true })).toHaveCount(entries.length ? 0 : 1);
+	expect(await region.getByRole('heading', { level: 3 }).allTextContents()).toEqual(
+		entries.map(
+			(entry) =>
+				`${entry.runId}: ${entry.kind === 'none' ? 'no planted fault' : KIND_NAMES[entry.kind]}`
+		)
+	);
+	const outcomes: string[][] = [];
+	for (const entry of entries) {
+		const caption = `Checks for ${entry.runId}`;
+		await expect(
+			region.getByRole('table', { name: caption, exact: true }).locator('thead th')
+		).toHaveText(['Check', 'Measured', 'Threshold', 'Outcome']);
+		const body = await rows(page, caption);
+		expect(body, entry.runId).toEqual(entry.checks.map(checkCells));
+		outcomes.push(body.map((row) => row[3]));
+	}
+	return outcomes;
+}
+
+test('planted faults that passed equal the committed results file', async ({ page }) => {
+	const { faults, missed } = committed();
+	await readyReport(page);
+	const outcomes = await list(
+		page,
+		'Planted faults that passed the gate',
+		`${ratioText({ count: faults.passed, of: faults.planted })} planted faults passed the gate.`,
+		missed
+	);
+	for (const cells of outcomes) {
+		expect(cells.length).toBeGreaterThan(0);
+		for (const cell of cells) expect(cell).toBe('Pass');
+	}
+});
+
+test('planted faults blocked for another reason equal the committed results file', async ({
+	page
+}) => {
+	const { faults, otherReason } = committed();
+	await readyReport(page);
+	const outcomes = await list(
+		page,
+		'Planted faults blocked for another reason',
+		`${ratioText({ count: faults.blockedOtherReason, of: faults.planted })} planted faults were blocked while the check for their own fault passed. They are not counted as caught.`,
+		otherReason
+	);
+	for (const cells of outcomes) {
+		expect(cells.some((cell) => !cell.startsWith('Pass'))).toBe(true);
+	}
+});
+
+test('wrongly blocked clean candidates equal the committed results file', async ({ page }) => {
+	const { clean, falseBlocks } = committed();
+	await readyReport(page);
+	const outcomes = await list(
+		page,
+		'Clean candidates wrongly blocked',
+		`${ratioText({ count: clean.blocked, of: clean.candidates })} clean candidates were blocked.`,
+		falseBlocks
+	);
+	for (const cells of outcomes) {
+		expect(cells.length).toBeGreaterThan(0);
+		for (const cell of cells) expect(cell.startsWith('Pass')).toBe(false);
+	}
+});
+
+test('the checks that blocked clean candidates equal the committed results file', async ({
+	page
+}) => {
+	const { clean, cleanBlockedByCheck } = committed();
+	await readyReport(page);
+	const caption = 'Checks that blocked clean candidates';
+	await expect(page.getByRole('table', { name: caption }).locator('thead th')).toHaveText([
+		'Check',
+		'Clean candidates it blocked'
+	]);
+	const body = await rows(page, caption);
+	expect(body).toHaveLength(5);
+	expect(body).toEqual(
+		cleanBlockedByCheck.map((entry) => [
+			CHECK_NAMES[entry.check],
+			ratioText({ count: entry.count, of: clean.candidates })
+		])
+	);
+	await expect(
+		page.getByText('A candidate blocked by two checks is counted in both rows.')
+	).toBeVisible();
+});
+
+test('the floor paragraph is built from the results file', async ({ page }) => {
+	const { production, policy } = committed();
+	await readyReport(page);
+	await expect(
+		page.getByText(
+			`The production run ${production.id} scores ${percent(production.overallBp)} overall, ` +
+				`${production.overallBp - policy.minOverallBp} bp above the policy's floor of ` +
+				`${percent(policy.minOverallBp)}.`
+		)
+	).toBeVisible();
+	await expect(
+		page.getByText(
+			'The floor was fixed before any run was measured and was not moved afterwards. A clean ' +
+				'candidate that scores a little lower than production can fall below it; the first row ' +
+				'of the table above counts the clean candidates the overall accuracy check blocked.'
+		)
+	).toBeVisible();
+});
+
+test('the report lists agree with the registry', async ({ page }) => {
+	const { missed, otherReason, falseBlocks } = committed();
+	await ready(page);
+	const expected: [Entry[], string][] = [
+		[missed, 'Pass'],
+		[otherReason, 'Block'],
+		[falseBlocks, 'Block']
+	];
+	for (const [entries, outcome] of expected) {
+		if (entries.length === 0) continue;
+		const heading = await decide(page, entries[0].runId);
+		expect(heading.endsWith(outcome), entries[0].runId).toBe(true);
+	}
+});
+
+test('one status region on the report page', async ({ page }) => {
+	await readyReport(page);
+	await expect(page.getByRole('status')).toHaveCount(1);
+	await expect(page.getByRole('status')).toHaveText('');
 });

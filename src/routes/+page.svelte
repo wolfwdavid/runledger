@@ -2,8 +2,9 @@
 	import { evaluate } from '#lib/core/gate.ts';
 	import { parsePolicy } from '#lib/core/policy.ts';
 	import { RUNS } from '#lib/core/runs.ts';
-	import type { Check, Decision, Policy, Run } from '#lib/core/schemas.ts';
+	import type { Decision, Policy, Run } from '#lib/core/schemas.ts';
 	import { DEFAULT_POLICY_DATA } from '#lib/data/policy.ts';
+	import { checkCells } from '#lib/ui/checks.ts';
 	import { percent, rate } from '#lib/ui/format.ts';
 	import { announce } from '#lib/ui/status.svelte.ts';
 
@@ -40,43 +41,6 @@
 	}
 
 	const tenths = (value: number) => `${Math.floor(value / 10)}.${value % 10}`;
-	const signed = (value: number) => (value > 0 ? `+${value}` : `${value}`);
-
-	const OUTCOMES = { pass: 'Pass', fail: 'Fail', not_computable: 'Cannot be computed' };
-
-	// The four cells of a check row: name, measured, threshold, outcome.
-	function cells(check: Check): [string, string, string, string] {
-		const outcome = OUTCOMES[check.outcome] + (check.reason ? `: ${check.reason}` : '');
-		const { kind, slice, measured, threshold, band } = check;
-		const name = {
-			overall: 'Overall accuracy',
-			slice: `Slice ${slice}`,
-			latency: 'Latency (p95)',
-			samples: 'Smallest slice sample count',
-			evalSet: 'Evaluation set'
-		}[kind];
-		if (measured === null || threshold === null || (kind === 'slice' && band === null)) {
-			return [name, 'not available', 'not available', outcome];
-		}
-		switch (kind) {
-			case 'overall':
-				return [name, percent(measured), `at least ${percent(threshold)}`, outcome];
-			case 'slice':
-				// The gate measures the drop; the page shows the change, candidate minus production.
-				return [
-					name,
-					`change ${signed(0 - measured)} bp, noise band ${band?.toFixed(1)} bp`,
-					`drop of at most ${threshold.toFixed(1)} bp`,
-					outcome
-				];
-			case 'latency':
-				return [name, `${measured} ms`, `at most ${threshold} ms`, outcome];
-			case 'samples':
-				return [name, `${measured} (slice ${slice})`, `at least ${threshold}`, outcome];
-			case 'evalSet':
-				return [name, `v${measured}`, `v${threshold}`, outcome];
-		}
-	}
 </script>
 
 <svelte:head>
@@ -163,7 +127,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each shown.decision.checks.map(cells) as [name, measured, threshold, outcome] (name)}
+						{#each shown.decision.checks.map(checkCells) as [name, measured, threshold, outcome] (name)}
 							<tr>
 								<th scope="row">{name}</th>
 								<td>{measured}</td>

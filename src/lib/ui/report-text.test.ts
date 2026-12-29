@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { KIND_NAMES, ratioText } from './report-text.ts';
+import { CHECK_KINDS } from '#lib/core/schemas.ts';
+import { CHECK_NAMES, KIND_NAMES, ratioText } from './report-text.ts';
 
 describe('report text', () => {
 	it('writes a count over its denominator with a rounded percentage', () => {
@@ -28,5 +29,9 @@ describe('report text', () => {
 			'too-few-samples',
 			'stale-eval-set'
 		]);
+	});
+
+	it('names the five check kinds', () => {
+		expect(Object.keys(CHECK_NAMES)).toEqual([...CHECK_KINDS]);
 	});
 });
