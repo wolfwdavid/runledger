@@ -6,14 +6,35 @@
 	import { DEFAULT_POLICY_DATA } from '#lib/data/policy.ts';
 	import { checkCells } from '#lib/ui/checks.ts';
 	import { percent, rate } from '#lib/ui/format.ts';
+	import type { LogEntry } from '#lib/core/service.ts';
+	import { service } from '#lib/ui/session.ts';
 	import { announce } from '#lib/ui/status.svelte.ts';
 
 	const parsed = parsePolicy(DEFAULT_POLICY_DATA);
-	const production = RUNS.find((run) => run.stage === 'production');
-	const candidates = RUNS.filter((run) => run.stage === 'candidate');
+
+	// The runs with their stages as the service holds them now. Without a service (the default
+	// policy did not parse) nothing can move, so the bundled list is shown as it is.
+	function read() {
+		const response = service?.request({ op: 'runs' });
+		return response?.ok ? response.runs : RUNS;
+	}
+	function readLog(): LogEntry[] {
+		const response = service?.request({ op: 'log' });
+		return response?.ok ? response.entries : [];
+	}
+
+	let all = $state.raw(read());
+	let entries = $state.raw(readLog());
+	const production = $derived(all.find((run) => run.stage === 'production'));
+	const candidates = $derived(
+		all.filter((run) => run.stage === 'candidate' || run.stage === 'staging')
+	);
 
 	let chosen = $state('');
-	let shown: { id: string; decision: Decision } | undefined = $state();
+	let shown: { id: string; to: 'staging' | 'production'; decision: Decision } | undefined =
+		$state();
+	let refusal = $state('');
+	let rollbackRefusal = $state('');
 	let form: HTMLFormElement | undefined = $state();
 
 	// Tells the browser tests that the form is live.
@@ -24,13 +45,18 @@
 	function submit(event: SubmitEvent, against: Run, policy: Policy) {
 		event.preventDefault();
 		const candidate = candidates.find((run) => run.id === chosen);
+		refusal = '';
 		if (!candidate) {
 			shown = undefined;
 			void announce('Choose a candidate first.');
 			return;
 		}
 		const decision = evaluate(candidate, against, policy);
-		shown = { id: candidate.id, decision };
+		shown = {
+			id: candidate.id,
+			to: candidate.stage === 'staging' ? 'production' : 'staging',
+			decision
+		};
 		const total = decision.checks.length;
 		const notPassed = decision.checks.filter((check) => check.outcome !== 'pass').length;
 		void announce(
@@ -38,6 +64,44 @@
 				? `${candidate.id} passes the gate. ${total} of ${total} checks passed.`
 				: `${candidate.id} is blocked. ${notPassed} of ${total} checks did not pass.`
 		);
+	}
+
+	// After a stage change the decision on screen is out of date: production may have changed.
+	function changed(message: string) {
+		shown = undefined;
+		refusal = '';
+		rollbackRefusal = '';
+		all = read();
+		entries = readLog();
+		if (!candidates.some((run) => run.id === chosen)) chosen = '';
+		void announce(message);
+	}
+
+	function move(runId: string, to: 'staging' | 'production') {
+		const response = service?.request({ op: 'transition', runId, to });
+		if (!response) return;
+		if (!response.ok) {
+			refusal = response.error.message;
+			void announce(refusal);
+			return;
+		}
+		changed(
+			to === 'staging'
+				? `${runId} moved to staging.`
+				: `${runId} moved to production. ${response.entries.at(-1)?.runId} archived.`
+		);
+	}
+
+	function rollBack() {
+		const response = service?.request({ op: 'rollback' });
+		if (!response) return;
+		if (!response.ok) {
+			rollbackRefusal = response.error.message;
+			void announce(rollbackRefusal);
+			return;
+		}
+		const [archived, restored] = response.entries;
+		changed(`Rolled back: ${restored.runId} is production again. ${archived.runId} archived.`);
 	}
 
 	const tenths = (value: number) => `${Math.floor(value / 10)}.${value % 10}`;
@@ -138,6 +202,56 @@
 					</tbody>
 				</table>
 			</div>
+			<button type="button" onclick={() => shown && move(shown.id, shown.to)}>
+				Move {shown.id} to {shown.to}
+			</button>
+			{#if refusal}
+				<p>{refusal}</p>
+			{/if}
+		{/if}
+	</section>
+{/if}
+
+{#if service}
+	<section aria-labelledby="log-heading">
+		<h2 id="log-heading">Transition log</h2>
+		<p>The log is held in memory and is lost when the page is reloaded.</p>
+		<p>
+			Entries are never edited or removed: a rollback adds entries. A refused move changes nothing
+			and is not logged. A rollback is not gated. Promotion always uses the default policy.
+		</p>
+		{#if entries.length}
+			<div class="scroll">
+				<table>
+					<caption>Transition log</caption>
+					<thead>
+						<tr>
+							<th scope="col">#</th>
+							<th scope="col">Run</th>
+							<th scope="col">From</th>
+							<th scope="col">To</th>
+							<th scope="col">Gate decision</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each entries as entry (entry.seq)}
+							<tr>
+								<th scope="row">{entry.seq}</th>
+								<td>{entry.runId}</td>
+								<td>{entry.from}</td>
+								<td>{entry.to}</td>
+								<td>{entry.gate === 'pass' ? 'Pass' : `Not applicable (${entry.cause})`}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{:else}
+			<p>No transitions yet.</p>
+		{/if}
+		<button type="button" onclick={rollBack}>Roll back production</button>
+		{#if rollbackRefusal}
+			<p>{rollbackRefusal}</p>
 		{/if}
 	</section>
 {/if}
@@ -163,7 +277,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#each RUNS as run (run.id)}
+				{#each all as run (run.id)}
 					<tr>
 						<th scope="row">{run.id}</th>
 						<td>{run.stage}</td>
