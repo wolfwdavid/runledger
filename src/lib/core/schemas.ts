@@ -37,6 +37,21 @@ export const PolicySchema = z.strictObject({
 	requiredEvalSetVersion: z.int().min(1)
 });
 
-export type SliceResult = z.infer<typeof SliceResultSchema>;
+export const CHECK_KINDS = ['overall', 'slice', 'latency', 'samples', 'evalSet'] as const;
+
+// band is set on slice rows only; slice on slice and samples rows; reason on rows that could not
+// be computed, whose numbers are all null.
+export type Check = {
+	kind: (typeof CHECK_KINDS)[number];
+	slice: string | null;
+	measured: number | null;
+	threshold: number | null;
+	band: number | null;
+	outcome: 'pass' | 'fail' | 'not_computable';
+	reason: string | null;
+};
+export type Decision = { outcome: 'pass' | 'block'; checks: Check[] };
+
+export type SliceResult =z.infer<typeof SliceResultSchema>;
 export type Run = z.infer<typeof RunSchema>;
 export type Policy = z.infer<typeof PolicySchema>;
