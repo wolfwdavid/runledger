@@ -5,6 +5,7 @@
 	import { RUNS } from '#lib/core/runs.ts';
 	import { STAGES, type Decision, type Policy, type Run } from '#lib/core/schemas.ts';
 	import { DEFAULT_POLICY_DATA } from '#lib/data/policy.ts';
+	import Scroll from '#lib/ui/Scroll.svelte';
 	import { checkCells } from '#lib/ui/checks.ts';
 	import { percent, rate } from '#lib/ui/format.ts';
 	import type { LogEntry } from '#lib/core/service.ts';
@@ -207,7 +208,14 @@
 
 		{#if shown}
 			<h3>Decision for {shown.id}: {shown.decision.outcome === 'pass' ? 'Pass' : 'Block'}</h3>
-			<div class="scroll">
+			<!-- Before the table, so the next Tab stop after the decision is the move it allows. -->
+			<button type="button" onclick={() => shown && move(shown.id, shown.to)}>
+				Move {shown.id} to {shown.to}
+			</button>
+			{#if refusal}
+				<p>{refusal}</p>
+			{/if}
+			<Scroll label="Checks table">
 				<table>
 					<caption>Checks</caption>
 					<thead>
@@ -229,13 +237,7 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
-			<button type="button" onclick={() => shown && move(shown.id, shown.to)}>
-				Move {shown.id} to {shown.to}
-			</button>
-			{#if refusal}
-				<p>{refusal}</p>
-			{/if}
+			</Scroll>
 		{/if}
 	</section>
 {/if}
@@ -249,7 +251,7 @@
 			and is not logged. A rollback is not gated. Promotion always uses the default policy.
 		</p>
 		{#if entries.length}
-			<div class="scroll">
+			<Scroll label="Transition log table">
 				<table>
 					<caption>Transition log</caption>
 					<thead>
@@ -273,7 +275,7 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
+			</Scroll>
 		{:else}
 			<p>No transitions yet.</p>
 		{/if}
@@ -302,9 +304,7 @@
 		</select>
 	</p>
 	<p>Showing {listed.length} of {all.length} runs.</p>
-	<!-- A scrolling region must take focus, or a keyboard user cannot scroll a wide table. -->
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<div class="scroll" role="region" aria-labelledby="runs-heading" tabindex="0">
+	<Scroll label="Runs table">
 		<table>
 			<caption>Runs</caption>
 			<thead>
@@ -346,5 +346,5 @@
 				{/each}
 			</tbody>
 		</table>
-	</div>
+	</Scroll>
 </section>

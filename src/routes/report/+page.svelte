@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { reportFixed } from '#lib/core/report.ts';
+	import Scroll from '#lib/ui/Scroll.svelte';
 	import { checkCells } from '#lib/ui/checks.ts';
 	import { percent } from '#lib/ui/format.ts';
 	import { CHECK_NAMES, KIND_NAMES, ratioText } from '#lib/ui/report-text.ts';
@@ -71,7 +72,7 @@
 <section aria-labelledby="measured-heading" bind:this={section}>
 	<h2 id="measured-heading">Measured results</h2>
 
-	<div class="scroll">
+	<Scroll label="Planted faults under the default policy table">
 		<table>
 			<caption>Planted faults under the default policy</caption>
 			<thead>
@@ -93,9 +94,9 @@
 				{/each}
 			</tbody>
 		</table>
-	</div>
+	</Scroll>
 
-	<div class="scroll">
+	<Scroll label="Clean candidates under the default policy table">
 		<table>
 			<caption>Clean candidates under the default policy</caption>
 			<thead>
@@ -115,7 +116,7 @@
 				</tr>
 			</tbody>
 		</table>
-	</div>
+	</Scroll>
 
 	<p>
 		A stale evaluation set is caught by construction: the evaluation set check fails exactly when a
@@ -123,7 +124,7 @@
 		fault is. Its row shows that the rule exists, not that the gate is good at finding anything.
 	</p>
 
-	<div class="scroll">
+	<Scroll label="Checks that blocked clean candidates table">
 		<table>
 			<caption>Checks that blocked clean candidates</caption>
 			<thead>
@@ -141,7 +142,7 @@
 				{/each}
 			</tbody>
 		</table>
-	</div>
+	</Scroll>
 	<p>A candidate blocked by two checks is counted in both rows.</p>
 
 	<p>
@@ -158,7 +159,7 @@
 				<h3>
 					{entry.runId}: {entry.kind === 'none' ? 'no planted fault' : KIND_NAMES[entry.kind]}
 				</h3>
-				<div class="scroll">
+				<Scroll label={`Checks for ${entry.runId} table`}>
 					<table>
 						<caption>Checks for {entry.runId}</caption>
 						<thead>
@@ -180,7 +181,7 @@
 							{/each}
 						</tbody>
 					</table>
-				</div>
+				</Scroll>
 			{:else}
 				<p>None.</p>
 			{/each}

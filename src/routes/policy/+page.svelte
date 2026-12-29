@@ -5,6 +5,7 @@
 	import type { Policy } from '#lib/core/schemas.ts';
 	import { decisionChanges } from '#lib/core/whatif.ts';
 	import { DEFAULT_POLICY_DATA } from '#lib/data/policy.ts';
+	import Scroll from '#lib/ui/Scroll.svelte';
 	import { checkCells } from '#lib/ui/checks.ts';
 	import { announce } from '#lib/ui/status.svelte.ts';
 
@@ -105,7 +106,7 @@
 			</p>
 			<p>{sentence(changes)}</p>
 			{#if changes.changed.length}
-				<div class="scroll">
+				<Scroll label="Decisions that change under your thresholds table">
 					<table>
 						<caption>Decisions that change under your thresholds</caption>
 						<thead>
@@ -127,7 +128,7 @@
 							{/each}
 						</tbody>
 					</table>
-				</div>
+				</Scroll>
 			{:else}
 				<p>No decision changes.</p>
 			{/if}

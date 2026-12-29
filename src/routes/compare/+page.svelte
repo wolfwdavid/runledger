@@ -4,6 +4,7 @@
 	import type { Run } from '#lib/core/schemas.ts';
 	import { polylinePoints } from '#lib/ui/chart.ts';
 	import { percent, rate } from '#lib/ui/format.ts';
+	import Scroll from '#lib/ui/Scroll.svelte';
 	import { announce } from '#lib/ui/status.svelte.ts';
 
 	// The plot area inside the chart's 360 by 220 box, leaving room for the axis texts.
@@ -107,7 +108,7 @@
 	<section aria-labelledby="result-heading">
 		<h2 id="result-heading">{shown.a.id} compared with {shown.b.id}</h2>
 
-		<div class="scroll">
+		<Scroll label="Configuration table">
 			<table>
 				<caption>Configuration</caption>
 				<thead>
@@ -129,7 +130,7 @@
 					{/each}
 				</tbody>
 			</table>
-		</div>
+		</Scroll>
 
 		<svg viewBox="0 0 360 220" role="img" aria-labelledby="chart-title">
 			<title id="chart-title">
@@ -158,7 +159,7 @@
 			<text x="258" y="165">B: {shown.b.id}</text>
 		</svg>
 
-		<div class="scroll">
+		<Scroll label="Metric curves table">
 			<table>
 				<caption>Metric curves</caption>
 				<thead>
@@ -182,9 +183,9 @@
 					{/each}
 				</tbody>
 			</table>
-		</div>
+		</Scroll>
 
-		<div class="scroll">
+		<Scroll label="Slices table">
 			<table>
 				<caption>Slices</caption>
 				<thead>
@@ -216,7 +217,7 @@
 					{/each}
 				</tbody>
 			</table>
-		</div>
+		</Scroll>
 		<p>
 			A change is beyond the noise band when it is larger than the spread that repeated evaluation
 			alone produces between these two runs.

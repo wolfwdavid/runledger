@@ -857,7 +857,7 @@ test('a tighter latency budget changes decisions, labelled as not the published 
 	const { totals } = committed();
 	await readyPolicy(page);
 	await tightenLatency(page);
-	const section = page.getByRole('region', { name: 'Under your thresholds' });
+	const section = page.getByRole('region', { name: 'Under your thresholds', exact: true });
 	// The label comes first in the results, before any number.
 	await expect(section.locator('p').first()).toHaveText(EDITED_LABEL);
 	await expect(section.getByRole('link', { name: 'gate report' })).toHaveAttribute(
