@@ -16,6 +16,7 @@
 
 <nav aria-label="Pages">
 	<a href={resolve('/')}>Registry</a>
+	<a href={resolve('/compare')}>Compare runs</a>
 	<a href={resolve('/report')}>Gate report</a>
 </nav>
 
