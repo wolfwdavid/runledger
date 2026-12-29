@@ -74,6 +74,20 @@ nav a {
 	outline-offset: 2px;
 }
 
+/* A row header that a link moved focus to, however the link was followed. */
+th:focus {
+	outline: 3px solid var(--focus);
+	outline-offset: -3px;
+}
+
+/* Labels and their controls wrap as pairs on a narrow page. */
+.fields {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+
 /* A wide table scrolls inside its own box, not the page. */
 .scroll {
 	overflow-x: auto;

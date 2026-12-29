@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { evaluate } from '#lib/core/gate.ts';
 	import { parsePolicy } from '#lib/core/policy.ts';
 	import { RUNS } from '#lib/core/runs.ts';
-	import type { Decision, Policy, Run } from '#lib/core/schemas.ts';
+	import { STAGES, type Decision, type Policy, type Run } from '#lib/core/schemas.ts';
 	import { DEFAULT_POLICY_DATA } from '#lib/data/policy.ts';
 	import { checkCells } from '#lib/ui/checks.ts';
 	import { percent, rate } from '#lib/ui/format.ts';
@@ -23,7 +24,16 @@
 		return response?.ok ? response.entries : [];
 	}
 
+	// The Runs table: the same runs, narrowed and ordered by the two selects above it.
+	let stage: '' | (typeof STAGES)[number] = $state('');
+	let sort: 'id' | 'overall' | 'p95' = $state('id');
+	function readListed() {
+		const response = service?.request({ op: 'runs', sort, ...(stage ? { stage } : {}) });
+		return response?.ok ? response.runs : RUNS;
+	}
+
 	let all = $state.raw(read());
+	let listed = $state.raw(readListed());
 	let entries = $state.raw(readLog());
 	const production = $derived(all.find((run) => run.stage === 'production'));
 	const candidates = $derived(
@@ -72,6 +82,7 @@
 		refusal = '';
 		rollbackRefusal = '';
 		all = read();
+		listed = readListed();
 		entries = readLog();
 		if (!candidates.some((run) => run.id === chosen)) chosen = '';
 		void announce(message);
@@ -102,6 +113,23 @@
 		}
 		const [archived, restored] = response.entries;
 		changed(`Rolled back: ${restored.runId} is production again. ${archived.runId} archived.`);
+	}
+
+	function narrowed() {
+		listed = readListed();
+		void announce(`Showing ${listed.length} of ${all.length} runs.`);
+	}
+
+	// Follows a run to its parent's row, clearing the stage filter when that row is not shown.
+	async function toParent(event: MouseEvent, run: Run) {
+		event.preventDefault();
+		if (!listed.some((other) => other.id === run.parentId)) {
+			stage = '';
+			listed = readListed();
+		}
+		await tick();
+		document.getElementById(`run-${run.parentId}`)?.focus();
+		void announce(`Showing ${run.parentId}, the run ${run.id} was derived from.`);
 	}
 
 	const tenths = (value: number) => `${Math.floor(value / 10)}.${value % 10}`;
@@ -258,6 +286,22 @@
 
 <section aria-labelledby="runs-heading">
 	<h2 id="runs-heading">Runs</h2>
+	<p class="fields">
+		<label for="stage">Stage</label>
+		<select id="stage" bind:value={stage} onchange={narrowed}>
+			<option value="">All stages</option>
+			{#each STAGES as name (name)}
+				<option value={name}>{name}</option>
+			{/each}
+		</select>
+		<label for="sort">Sort by</label>
+		<select id="sort" bind:value={sort} onchange={narrowed}>
+			<option value="id">Run id</option>
+			<option value="overall">Overall accuracy, highest first</option>
+			<option value="p95">p95 latency, lowest first</option>
+		</select>
+	</p>
+	<p>Showing {listed.length} of {all.length} runs.</p>
 	<!-- A scrolling region must take focus, or a keyboard user cannot scroll a wide table. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="scroll" role="region" aria-labelledby="runs-heading" tabindex="0">
@@ -274,12 +318,13 @@
 					<th scope="col">Overall accuracy</th>
 					<th scope="col">p50 latency</th>
 					<th scope="col">p95 latency</th>
+					<th scope="col">Derived from</th>
 				</tr>
 			</thead>
 			<tbody>
-				{#each all as run (run.id)}
+				{#each listed as run (run.id)}
 					<tr>
-						<th scope="row">{run.id}</th>
+						<th scope="row" id="run-{run.id}" tabindex="-1">{run.id}</th>
 						<td>{run.stage}</td>
 						<td>v{run.evalSetVersion}</td>
 						<td>{rate(run.config.learningRateE6)}</td>
@@ -288,6 +333,15 @@
 						<td>{percent(run.overallBp)}</td>
 						<td>{run.latency.p50Ms} ms</td>
 						<td>{run.latency.p95Ms} ms</td>
+						<td>
+							{#if run.parentId}
+								<a href="#run-{run.parentId}" onclick={(event) => toParent(event, run)}>
+									{run.parentId}
+								</a>
+							{:else}
+								none
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
