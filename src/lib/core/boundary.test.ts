@@ -147,6 +147,26 @@ describe('the stage service reads neither the truth record nor the report', () =
 	});
 });
 
+describe('comparison and policy editing read neither the truth record nor the report', () => {
+	for (const filePath of ['src/routes/compare/+page.svelte', 'src/routes/policy/+page.svelte']) {
+		for (const name of ['report.ts', 'truth.ts', 'generator.ts']) {
+			it(`${filePath} may not import #lib/core/${name}`, probe, async () => {
+				expect(await banned(inPage(importOf('#lib/core/' + name)), filePath, IMPORTS)).toBe(true);
+			});
+		}
+	}
+	for (const filePath of ['src/lib/core/compare.ts', 'src/lib/core/whatif.ts']) {
+		for (const specifier of ['./truth.ts', './report.ts']) {
+			it(`${filePath} may not import ${specifier}`, probe, async () => {
+				expect(await banned(importOf(specifier), filePath, IMPORTS)).toBe(true);
+			});
+		}
+		it(`${filePath} may import the gate`, probe, async () => {
+			expect(await banned(importOf('./gate.ts'), filePath, IMPORTS)).toBe(false);
+		});
+	}
+});
+
 // Adding a rule for one file replaces the options of the same rule set earlier.
 // These show the earlier bans are still in force where rules were added.
 describe('the earlier bans still hold', () => {

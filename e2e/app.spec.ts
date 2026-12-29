@@ -649,3 +649,355 @@ test('a candidate links to the run it was derived from', async ({ page }) => {
 	);
 	expect(await rows(page, 'Runs')).toHaveLength(61);
 });
+
+async function readyCompare(page: Page) {
+	await page.goto('./compare');
+	await page.locator('form[data-ready]').waitFor();
+}
+
+async function readyPolicy(page: Page) {
+	await page.goto('./policy');
+	await page.locator('form[data-ready]').waitFor();
+}
+
+// Chooses two runs, asks for the comparison and waits for its heading.
+async function compareRuns(page: Page, a: string, b: string) {
+	await page.getByLabel('Run A', { exact: true }).selectOption(a);
+	await page.getByLabel('Run B', { exact: true }).selectOption(b);
+	await page.getByRole('button', { name: 'Compare runs' }).click();
+	await page.getByRole('heading', { name: `${a} compared with ${b}`, exact: true }).waitFor();
+}
+
+const POLICY_LABELS = [
+	'Minimum overall accuracy, in basis points (9040 is 90.40%)',
+	'Largest slice drop, in tenths of a noise band (20 is 2.0 bands)',
+	'Latency budget for p95, in ms',
+	'Minimum samples per slice',
+	'Required evaluation set version'
+];
+const LATENCY = POLICY_LABELS[2];
+const EDITED_LABEL =
+	'These results use your thresholds. They are not the published numbers: the gate report uses the default policy only.';
+const CHANGES = 'Decisions that change under your thresholds';
+
+// Sets the latency budget to 1 ms, which no candidate meets, and applies it.
+async function tightenLatency(page: Page) {
+	await page.getByLabel(LATENCY, { exact: true }).fill('1');
+	await page.getByRole('button', { name: 'Apply thresholds' }).click();
+	await page.getByRole('heading', { name: 'Under your thresholds' }).waitFor();
+}
+
+test('four pages in the navigation, in order', async ({ page }) => {
+	await ready(page);
+	const nav = page.getByRole('navigation', { name: 'Pages' });
+	await expect(nav.getByRole('link')).toHaveText([
+		'Registry',
+		'Compare runs',
+		'Try a policy',
+		'Gate report'
+	]);
+	const pages: [string, string, string][] = [
+		['Compare runs', 'Compare runs', '/runledger/compare'],
+		['Try a policy', 'Try a policy', '/runledger/policy'],
+		['Gate report', 'Gate report', '/runledger/report'],
+		['Registry', 'Model registry', '/runledger/']
+	];
+	for (const [link, heading, path] of pages) {
+		await nav.getByRole('link', { name: link, exact: true }).click();
+		await expect(page.locator('h1')).toHaveText(heading);
+		expect(new URL(page.url()).pathname).toBe(path);
+		await expect(page.getByText('All data on this page is invented.')).toBeVisible();
+	}
+});
+
+test('the configuration diff marks differing values in text', async ({ page }) => {
+	await readyCompare(page);
+	await compareRuns(page, 'r001', 'r000');
+	await expect(
+		page.getByRole('table', { name: 'Configuration' }).locator('thead th')
+	).toHaveText(['Setting', 'r001', 'r000', 'Differs']);
+	const body = await rows(page, 'Configuration');
+	expect(body.map((row) => row[0])).toEqual([
+		'Learning rate',
+		'Batch size',
+		'Layers',
+		'Training seed',
+		'Evaluation set',
+		'Derived from'
+	]);
+	for (const row of body) {
+		expect(row).toHaveLength(4);
+		expect(row[3], row[0]).toBe(row[1] === row[2] ? 'Same' : 'Differs');
+	}
+	expect(body[5]).toEqual(['Derived from', 'r000', 'none', 'Differs']);
+});
+
+test('metric curves on a chart with a table alternative', async ({ page }) => {
+	await ready(page);
+	const registry = await rows(page, 'Runs');
+	const overall = (runId: string) => registry.find((row) => row[0] === runId)?.[6];
+
+	await readyCompare(page);
+	await compareRuns(page, 'r001', 'r000');
+	const chart = page.getByRole('img', {
+		name: 'Accuracy by training step for r001 and r000. The same numbers are in the table below.',
+		exact: true
+	});
+	await expect(chart).toHaveCount(1);
+	const lines = await chart.locator('polyline').evaluateAll((all) =>
+		all.map((line) => ({
+			points: (line.getAttribute('points') ?? '').trim().split(/\s+/).length,
+			dashed: getComputedStyle(line).strokeDasharray !== 'none'
+		}))
+	);
+	expect(lines.map((line) => line.points)).toEqual([10, 10]);
+	expect(lines.filter((line) => line.dashed)).toHaveLength(1);
+	await expect(chart.locator('text', { hasText: 'A: r001' })).toHaveCount(1);
+	await expect(chart.locator('text', { hasText: 'B: r000' })).toHaveCount(1);
+
+	await expect(
+		page.getByRole('table', { name: 'Metric curves' }).locator('thead th')
+	).toHaveText(['Step', 'r001 accuracy', 'r001 loss', 'r000 accuracy', 'r000 loss']);
+	const curve = await rows(page, 'Metric curves');
+	expect(curve.map((row) => row[0])).toEqual(
+		['100', '200', '300', '400', '500', '600', '700', '800', '900', '1000']
+	);
+	for (const row of curve) {
+		expect(row[1]).toMatch(/^\d{2}\.\d{2}%$/);
+		expect(row[2]).toMatch(/^\d+\.\d{3}$/);
+		expect(row[3]).toMatch(/^\d{2}\.\d{2}%$/);
+		expect(row[4]).toMatch(/^\d+\.\d{3}$/);
+	}
+	expect(curve[9][1]).toBe(overall('r001'));
+	expect(curve[9][3]).toBe(overall('r000'));
+});
+
+test('slice changes against the noise band', async ({ page }) => {
+	await readyCompare(page);
+	await compareRuns(page, 'r001', 'r000');
+	await expect(page.getByRole('table', { name: 'Slices' }).locator('thead th')).toHaveText([
+		'Slice',
+		'r001',
+		'r000',
+		'Change',
+		'Noise band',
+		'Against the band'
+	]);
+	const body = await rows(page, 'Slices');
+	expect(body).toHaveLength(6);
+	let beyond = 0;
+	for (const row of body) {
+		expect(row[5], row[0]).toMatch(/^(Beyond|Within) the noise band$/);
+		expect(row[3], row[0]).toMatch(/^(\+\d+|-\d+|0) bp$/);
+		expect(row[4], row[0]).toMatch(/^\d+\.\d bp$/);
+		const change = Math.abs(parseInt(row[3]));
+		const band = parseFloat(row[4]);
+		// The band is shown rounded to one decimal, so a change that close to it is not judged here.
+		if (change > band + 0.1) expect(row[5], row[0]).toBe('Beyond the noise band');
+		if (change < band - 0.1) expect(row[5], row[0]).toBe('Within the noise band');
+		if (row[5].startsWith('Beyond')) beyond += 1;
+	}
+	await expect(page.getByRole('status')).toHaveText(
+		`Comparing r001 with r000: ${beyond} of 6 slices moved beyond the noise band.`
+	);
+	await expect(
+		page.getByText(
+			'A change is beyond the noise band when it is larger than the spread that repeated evaluation alone produces between these two runs.'
+		)
+	).toBeVisible();
+});
+
+test('choosing no runs or the same run twice is an error', async ({ page }) => {
+	await readyCompare(page);
+	await expect(page.getByLabel('Run A', { exact: true }).locator('option')).toHaveCount(62);
+	await expect(page.getByLabel('Run B', { exact: true }).locator('option').first()).toHaveText(
+		'Choose a run'
+	);
+	const button = page.getByRole('button', { name: 'Compare runs' });
+	await button.click();
+	await expect(page.getByRole('status')).toHaveText('Choose two runs first.');
+	await expect(page.locator('main p').filter({ hasText: 'Choose two runs first.' })).toBeVisible();
+
+	await page.getByLabel('Run A', { exact: true }).selectOption('r003');
+	await button.click();
+	await expect(page.getByRole('status')).toHaveText('Choose two runs first.');
+
+	await page.getByLabel('Run B', { exact: true }).selectOption('r003');
+	await button.click();
+	await expect(page.getByRole('status')).toHaveText('Choose two different runs.');
+	await expect(
+		page.locator('main p').filter({ hasText: 'Choose two different runs.' })
+	).toBeVisible();
+	await expect(page.getByRole('heading', { name: /compared with/ })).toHaveCount(0);
+	await expect(page.getByRole('table')).toHaveCount(0);
+});
+
+test('the default thresholds change nothing', async ({ page }) => {
+	await readyPolicy(page);
+	const values = ['9040', '20', '150', '400', '3'];
+	for (const [index, label] of POLICY_LABELS.entries()) {
+		await expect(page.getByLabel(label, { exact: true })).toHaveValue(values[index]);
+	}
+	await expect(
+		page.getByText(
+			'Change the thresholds to see which gate decisions change. Candidates are judged against the production run r000 (the id comes from the data). Nothing here changes the registry, promotion or the gate report: they always use the default policy.'
+		)
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Apply thresholds' }).click();
+	const message = 'These are the default thresholds: no decision changes.';
+	await expect(page.getByRole('status')).toHaveText(message);
+	await expect(page.locator('main p').filter({ hasText: message })).toBeVisible();
+	await expect(page.getByRole('table')).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Under your thresholds' })).toHaveCount(0);
+});
+
+test('a tighter latency budget changes decisions, labelled as not the published numbers', async ({
+	page
+}) => {
+	const { totals } = committed();
+	await readyPolicy(page);
+	await tightenLatency(page);
+	const section = page.getByRole('region', { name: 'Under your thresholds' });
+	// The label comes first in the results, before any number.
+	await expect(section.locator('p').first()).toHaveText(EDITED_LABEL);
+	await expect(section.getByRole('link', { name: 'gate report' })).toHaveAttribute(
+		'href',
+		/report$/
+	);
+	const sentence = `${totals.passed} of ${totals.candidates} decisions change. 0 candidates pass under your thresholds; ${totals.passed} pass under the default policy.`;
+	await expect(page.getByRole('status')).toHaveText(sentence);
+	await expect(section.locator('p').filter({ hasText: sentence })).toBeVisible();
+	await expect(page.getByRole('table', { name: CHANGES }).locator('thead th')).toHaveText([
+		'Run',
+		'Default policy',
+		'Your thresholds',
+		'Checks whose outcome changed'
+	]);
+	const body = await rows(page, CHANGES);
+	expect(body).toHaveLength(totals.passed);
+	for (const row of body) {
+		expect(row[0]).toMatch(/^r\d{3}$/);
+		expect(row.slice(1, 3), row[0]).toEqual(['Pass', 'Block']);
+		expect(row[3].split('; '), row[0]).toContain('Latency (p95)');
+	}
+});
+
+test('an invalid threshold is rejected, naming the field', async ({ page }) => {
+	await readyPolicy(page);
+	await tightenLatency(page);
+	const minimum = page.getByLabel(POLICY_LABELS[0], { exact: true });
+	const apply = page.getByRole('button', { name: 'Apply thresholds' });
+	for (const value of ['10001', '']) {
+		await minimum.fill(value);
+		await apply.click();
+		await expect(page.getByRole('status')).toHaveText(/^Invalid policy at minOverallBp: /);
+		await expect(
+			page.locator('main p').filter({ hasText: /^Invalid policy at minOverallBp: / })
+		).toBeVisible();
+		// The earlier results are gone: nothing is shown for a policy that is not valid.
+		await expect(page.getByRole('heading', { name: 'Under your thresholds' })).toHaveCount(0);
+		await expect(page.getByRole('table')).toHaveCount(0);
+	}
+});
+
+test('reset returns to the default policy', async ({ page }) => {
+	await readyPolicy(page);
+	await tightenLatency(page);
+	await page.getByRole('button', { name: 'Reset to the default policy' }).click();
+	await expect(page.getByRole('status')).toHaveText('Policy reset to the default.');
+	const values = ['9040', '20', '150', '400', '3'];
+	for (const [index, label] of POLICY_LABELS.entries()) {
+		await expect(page.getByLabel(label, { exact: true })).toHaveValue(values[index]);
+	}
+	await expect(page.getByRole('heading', { name: 'Under your thresholds' })).toHaveCount(0);
+	await expect(page.getByRole('table')).toHaveCount(0);
+});
+
+test('edited thresholds do not reach the gate report or the registry', async ({ page }) => {
+	const { kinds, faults, clean } = committed();
+	await readyPolicy(page);
+	await tightenLatency(page);
+	const nav = page.getByRole('navigation', { name: 'Pages' });
+
+	// By the navigation link, with no reload: whatever the edit left in memory is still there.
+	await nav.getByRole('link', { name: 'Gate report', exact: true }).click();
+	await page.locator('section[data-ready]').waitFor();
+	const line = (
+		name: string,
+		entry: { planted: number; caught: number; blockedOtherReason: number; passed: number }
+	) => [
+		name,
+		ratioText({ count: entry.caught, of: entry.planted }),
+		ratioText({ count: entry.blockedOtherReason, of: entry.planted }),
+		ratioText({ count: entry.passed, of: entry.planted })
+	];
+	expect(await rows(page, 'Planted faults under the default policy')).toEqual([
+		...kinds.map((entry) => line(KIND_NAMES[entry.kind], entry)),
+		line('All planted faults', faults)
+	]);
+	expect(await rows(page, 'Clean candidates under the default policy')).toEqual([
+		['Wrongly blocked', ratioText({ count: clean.blocked, of: clean.candidates })],
+		['Passed the gate', ratioText({ count: clean.passed, of: clean.candidates })]
+	]);
+
+	await nav.getByRole('link', { name: 'Registry', exact: true }).click();
+	await page.locator('form[data-ready]').waitFor();
+	expect((await rows(page, 'Default promotion policy')).map((row) => row[1])).toEqual([
+		'90.40%',
+		'2.0 noise bands',
+		'150 ms',
+		'400',
+		'v3'
+	]);
+	// Under a 1 ms budget no candidate would pass, so finding one shows the default is in use.
+	const runId = await firstWith(page, 'Pass');
+	const latency = (await rows(page, 'Checks')).find((row) => row[0] === 'Latency (p95)');
+	expect(latency?.[2], runId).toBe('at most 150 ms');
+});
+
+test('comparison and policy pages are operable from the keyboard', async ({ page }) => {
+	const tabTo = async (label: string) => {
+		const control = page.getByLabel(label, { exact: true });
+		const focused = () => control.evaluate((element) => element === document.activeElement);
+		for (let presses = 0; presses < 12 && !(await focused()); presses++) {
+			await page.keyboard.press('Tab');
+		}
+		await expect(control).toBeFocused();
+		expect(await focusOutline(page), label).toEqual(['solid', '3px']);
+	};
+	const nextIs = async (name: string) => {
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+		expect(await focusOutline(page), name).toEqual(['solid', '3px']);
+	};
+
+	await readyCompare(page);
+	await tabTo('Run A');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByLabel('Run A', { exact: true })).toHaveValue('r001');
+	await page.keyboard.press('Tab');
+	await expect(page.getByLabel('Run B', { exact: true })).toBeFocused();
+	expect(await focusOutline(page)).toEqual(['solid', '3px']);
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByLabel('Run B', { exact: true })).toHaveValue('r000');
+	await nextIs('Compare runs');
+	await page.keyboard.press('Enter');
+	await expect(
+		page.getByRole('heading', { name: 'r001 compared with r000', exact: true })
+	).toBeVisible();
+
+	await readyPolicy(page);
+	await tabTo(POLICY_LABELS[0]);
+	for (const label of POLICY_LABELS.slice(1)) {
+		await page.keyboard.press('Tab');
+		await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+		expect(await focusOutline(page), label).toEqual(['solid', '3px']);
+	}
+	await nextIs('Apply thresholds');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('status')).toHaveText(
+		'These are the default thresholds: no decision changes.'
+	);
+	await nextIs('Reset to the default policy');
+});
