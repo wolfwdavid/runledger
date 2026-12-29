@@ -65,7 +65,8 @@ test('every run is listed with stage, configuration and headline metrics', async
 		'Layers',
 		'Overall accuracy',
 		'p50 latency',
-		'p95 latency'
+		'p95 latency',
+		'Derived from'
 	]);
 	const body = await rows(page, 'Runs');
 	expect(body).toHaveLength(61);
@@ -74,7 +75,7 @@ test('every run is listed with stage, configuration and headline metrics', async
 		body.map((_, index) => (index === 0 ? 'production' : 'candidate'))
 	);
 	for (const row of body) {
-		expect(row).toHaveLength(9);
+		expect(row).toHaveLength(10);
 		expect(row[2]).toMatch(/^v[23]$/);
 		expect(row[3]).toMatch(/^0\.\d{6}$/);
 		expect(row[4]).toMatch(/^\d+$/);
@@ -443,4 +444,208 @@ test('one status region on the report page', async ({ page }) => {
 	await readyReport(page);
 	await expect(page.getByRole('status')).toHaveCount(1);
 	await expect(page.getByRole('status')).toHaveText('');
+});
+
+// Walks the candidates upwards until one's decision ends as asked, and returns its id.
+async function firstWith(page: Page, ending: 'Pass' | 'Block'): Promise<string> {
+	for (let index = 1; index <= 60; index++) {
+		if ((await decide(page, id(index))).endsWith(ending)) return id(index);
+	}
+	throw new Error(`No candidate's decision ends with ${ending}.`);
+}
+
+const logRows = (page: Page) => rows(page, 'Transition log');
+
+const stageOf = async (page: Page, runId: string) =>
+	(await rows(page, 'Runs')).find((row) => row[0] === runId)?.[1];
+
+// Moves the first passing candidate to staging and then to production, and returns its id.
+async function promote(page: Page): Promise<string> {
+	const runId = await firstWith(page, 'Pass');
+	await page.getByRole('button', { name: `Move ${runId} to staging` }).click();
+	await expect(page.getByRole('status')).toHaveText(`${runId} moved to staging.`);
+	await decide(page, runId);
+	await page.getByRole('button', { name: `Move ${runId} to production` }).click();
+	await expect(page.getByRole('status')).toHaveText(
+		`${runId} moved to production. r000 archived.`
+	);
+	return runId;
+}
+
+test('a blocked candidate is refused with its reasons', async ({ page }) => {
+	await ready(page);
+	const runId = await firstWith(page, 'Block');
+	const notPassed = (await rows(page, 'Checks')).filter((row) => !row[3].startsWith('Pass')).length;
+	expect(notPassed).toBeGreaterThan(0);
+	await page.getByRole('button', { name: `Move ${runId} to staging` }).click();
+	const message = `${runId} cannot move to staging: ${notPassed} of 10 checks did not pass against the production run r000.`;
+	await expect(page.getByRole('status')).toHaveText(message);
+	await expect(page.locator('main p').filter({ hasText: message })).toBeVisible();
+	expect(await rows(page, 'Checks')).toHaveLength(10);
+	expect(await stageOf(page, runId)).toBe('candidate');
+	await expect(page.getByText('No transitions yet.', { exact: true })).toBeVisible();
+	await expect(page.getByRole('table', { name: 'Transition log' })).toHaveCount(0);
+});
+
+test('a passing candidate moves to staging and to production', async ({ page }) => {
+	await ready(page);
+	const runId = await firstWith(page, 'Pass');
+	const toStaging = page.getByRole('button', { name: `Move ${runId} to staging` });
+	await page.keyboard.press('Tab');
+	await expect(toStaging).toBeFocused();
+	expect(await focusOutline(page)).toEqual(['solid', '3px']);
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('status')).toHaveText(`${runId} moved to staging.`);
+	expect(await logRows(page)).toEqual([['1', runId, 'candidate', 'staging', 'Pass']]);
+	expect(await stageOf(page, runId)).toBe('staging');
+	await expect(page.getByRole('heading', { name: /^Decision for/ })).toHaveCount(0);
+
+	await decide(page, runId);
+	await page.getByRole('button', { name: `Move ${runId} to production` }).click();
+	await expect(page.getByRole('status')).toHaveText(
+		`${runId} moved to production. r000 archived.`
+	);
+	const log = await logRows(page);
+	expect(log).toHaveLength(3);
+	expect(log[1]).toEqual(['2', runId, 'staging', 'production', 'Pass']);
+	expect(log[2]).toEqual(['3', 'r000', 'production', 'archived', 'Not applicable (replaced)']);
+	expect(await stageOf(page, 'r000')).toBe('archived');
+	expect(await stageOf(page, runId)).toBe('production');
+	await expect(
+		page.getByText(`The candidate is compared with the production run ${runId}.`)
+	).toBeVisible();
+	await expect(page.locator(`#candidate option[value="${runId}"]`)).toHaveCount(0);
+	await expect(page.locator('#candidate option')).toHaveCount(60);
+});
+
+test('rollback restores the previous production model as new entries', async ({ page }) => {
+	await ready(page);
+	const runId = await promote(page);
+	const before = await logRows(page);
+	expect(before).toHaveLength(3);
+	const rollBack = page.getByRole('button', { name: 'Roll back production' });
+	await rollBack.click();
+	await expect(page.getByRole('status')).toHaveText(
+		`Rolled back: r000 is production again. ${runId} archived.`
+	);
+	const after = await logRows(page);
+	expect(after).toHaveLength(5);
+	expect(after.slice(0, 3)).toEqual(before);
+	expect(after[3]).toEqual(['4', runId, 'production', 'archived', 'Not applicable (rollback)']);
+	expect(after[4]).toEqual(['5', 'r000', 'archived', 'production', 'Not applicable (rollback)']);
+	expect(await stageOf(page, 'r000')).toBe('production');
+	expect(await stageOf(page, runId)).toBe('archived');
+
+	await rollBack.click();
+	await expect(page.getByRole('status')).toHaveText(
+		'There is no earlier production model to roll back to.'
+	);
+	expect(await logRows(page)).toEqual(after);
+});
+
+test('the log is lost on reload, and the page says so', async ({ page }) => {
+	await ready(page);
+	await expect(
+		page.getByText('The log is held in memory and is lost when the page is reloaded.')
+	).toBeVisible();
+	await expect(
+		page.getByText(
+			'Entries are never edited or removed: a rollback adds entries. A refused move changes nothing and is not logged. A rollback is not gated. Promotion always uses the default policy.'
+		)
+	).toBeVisible();
+	const runId = await firstWith(page, 'Pass');
+	await page.getByRole('button', { name: `Move ${runId} to staging` }).click();
+	await expect(page.getByRole('status')).toHaveText(`${runId} moved to staging.`);
+	expect(await logRows(page)).toHaveLength(1);
+	await page.reload();
+	await page.locator('form[data-ready]').waitFor();
+	await expect(page.getByText('No transitions yet.', { exact: true })).toBeVisible();
+	expect(await stageOf(page, runId)).toBe('candidate');
+});
+
+test('filter by stage', async ({ page }) => {
+	await ready(page);
+	const stage = page.getByLabel('Stage', { exact: true });
+	await expect(stage.locator('option')).toHaveText([
+		'All stages',
+		'candidate',
+		'staging',
+		'production',
+		'archived'
+	]);
+	await expect(page.getByText('Showing 61 of 61 runs.', { exact: true })).toBeVisible();
+
+	await stage.selectOption({ label: 'production' });
+	await expect(page.getByRole('status')).toHaveText('Showing 1 of 61 runs.');
+	await expect(page.locator('main p').filter({ hasText: 'Showing 1 of 61 runs.' })).toBeVisible();
+	expect((await rows(page, 'Runs')).map((row) => row[0])).toEqual(['r000']);
+
+	await stage.selectOption({ label: 'staging' });
+	await expect(page.getByRole('status')).toHaveText('Showing 0 of 61 runs.');
+	expect(await rows(page, 'Runs')).toHaveLength(0);
+
+	await stage.selectOption({ label: 'All stages' });
+	await expect(page.getByRole('status')).toHaveText('Showing 61 of 61 runs.');
+	expect(await rows(page, 'Runs')).toHaveLength(61);
+});
+
+test('sort by a headline metric', async ({ page }) => {
+	await ready(page);
+	const original = await rows(page, 'Runs');
+	const sort = page.getByLabel('Sort by', { exact: true });
+	await expect(sort.locator('option')).toHaveText([
+		'Run id',
+		'Overall accuracy, highest first',
+		'p95 latency, lowest first'
+	]);
+
+	await sort.selectOption({ label: 'Overall accuracy, highest first' });
+	await expect(page.getByRole('status')).toHaveText('Showing 61 of 61 runs.');
+	const byAccuracy = await rows(page, 'Runs');
+	expect(byAccuracy).toHaveLength(61);
+	expect(byAccuracy).not.toEqual(original);
+	for (let index = 1; index < byAccuracy.length; index++) {
+		const [above, below] = [byAccuracy[index - 1], byAccuracy[index]];
+		expect(parseFloat(above[6]), below[0]).toBeGreaterThanOrEqual(parseFloat(below[6]));
+		if (above[6] === below[6]) expect(above[0] < below[0], below[0]).toBe(true);
+	}
+
+	await sort.selectOption({ label: 'p95 latency, lowest first' });
+	await expect(page.getByRole('status')).toHaveText('Showing 61 of 61 runs.');
+	const byLatency = await rows(page, 'Runs');
+	expect(byLatency).toHaveLength(61);
+	for (let index = 1; index < byLatency.length; index++) {
+		const [above, below] = [byLatency[index - 1], byLatency[index]];
+		expect(parseInt(above[8]), below[0]).toBeLessThanOrEqual(parseInt(below[8]));
+		if (above[8] === below[8]) expect(above[0] < below[0], below[0]).toBe(true);
+	}
+
+	await sort.selectOption({ label: 'Run id' });
+	await expect(page.getByRole('status')).toHaveText('Showing 61 of 61 runs.');
+	expect(await rows(page, 'Runs')).toEqual(original);
+});
+
+test('a candidate links to the run it was derived from', async ({ page }) => {
+	await ready(page);
+	const body = await rows(page, 'Runs');
+	expect(body[0][9]).toBe('none');
+	const table = page.getByRole('table', { name: 'Runs' });
+	await expect(table.locator('tbody td:last-child a')).toHaveCount(60);
+	for (const row of body.slice(1)) expect(row[9], row[0]).toMatch(/^r\d{3}$/);
+	const hrefs = await table
+		.locator('tbody td:last-child a')
+		.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+	expect(hrefs).toEqual(body.slice(1).map((row) => `#run-${row[9]}`));
+
+	const stage = page.getByLabel('Stage', { exact: true });
+	await stage.selectOption({ label: 'candidate' });
+	await expect(page.locator('#run-r000')).toHaveCount(0);
+	await table.locator('tbody tr', { has: page.locator('#run-r001') }).getByRole('link').click();
+	await expect(stage).toHaveValue('');
+	await expect(page.locator('#run-r000')).toBeFocused();
+	expect(await focusOutline(page)).toEqual(['solid', '3px']);
+	await expect(page.getByRole('status')).toHaveText(
+		'Showing r000, the run r001 was derived from.'
+	);
+	expect(await rows(page, 'Runs')).toHaveLength(61);
 });

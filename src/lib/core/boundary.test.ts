@@ -19,6 +19,7 @@ const RUNS = 'src/lib/core/runs.ts';
 const POLICY = 'src/lib/core/policy.ts';
 const GENERATOR = 'src/lib/core/generator.ts';
 const REPORT = 'src/lib/core/report.ts';
+const SERVICE = 'src/lib/core/service.ts';
 const PAGE = 'src/routes/+page.svelte';
 const REPORT_PAGE = 'src/routes/report/+page.svelte';
 const IMPORTS = 'no-restricted-imports';
@@ -132,6 +133,20 @@ describe('only the report code reads the truth record, and only the report page 
 	});
 });
 
+describe('the stage service reads neither the truth record nor the report', () => {
+	for (const specifier of ['./truth.ts', './report.ts']) {
+		it(`the service may not import ${specifier}`, probe, async () => {
+			expect(await banned(importOf(specifier), SERVICE, IMPORTS)).toBe(true);
+		});
+	}
+	it('the service may not hold: const truth = 1;', probe, async () => {
+		expect(await banned('const truth = 1;', SERVICE, SYNTAX)).toBe(true);
+	});
+	it('the service may import the gate', probe, async () => {
+		expect(await banned(importOf('./gate.ts'), SERVICE, IMPORTS)).toBe(false);
+	});
+});
+
 // Adding a rule for one file replaces the options of the same rule set earlier.
 // These show the earlier bans are still in force where rules were added.
 describe('the earlier bans still hold', () => {
@@ -152,7 +167,7 @@ describe('the earlier bans still hold', () => {
 		["console.log('a');", 'no-console']
 	];
 
-	for (const filePath of [GATE, RUNS, GENERATOR, REPORT]) {
+	for (const filePath of [GATE, RUNS, GENERATOR, REPORT, SERVICE]) {
 		for (const [source, ruleId] of [...CORE_ONLY, ...EVERYWHERE]) {
 			it(`${filePath}: ${source}`, probe, async () => {
 				expect(await banned(source, filePath, ruleId)).toBe(true);
