@@ -1,0 +1,218 @@
+{
+	"policy": {
+		"minOverallBp": 9040,
+		"sliceBandMultipleTenths": 20,
+		"p95BudgetMs": 150,
+		"minSamplesPerSlice": 400,
+		"requiredEvalSetVersion": 3
+	},
+	"production": {
+		"id": "r000",
+		"overallBp": 9042
+	},
+	"totals": {
+		"candidates": 60,
+		"faulty": 24,
+		"clean": 36,
+		"blocked": 22,
+		"passed": 38
+	},
+	"kinds": [
+		{
+			"kind": "slice-regression",
+			"planted": 6,
+			"caught": 5,
+			"blockedOtherReason": 0,
+			"passed": 1
+		},
+		{
+			"kind": "latency-blowup",
+			"planted": 6,
+			"caught": 6,
+			"blockedOtherReason": 0,
+			"passed": 0
+		},
+		{
+			"kind": "too-few-samples",
+			"planted": 6,
+			"caught": 3,
+			"blockedOtherReason": 1,
+			"passed": 2
+		},
+		{
+			"kind": "stale-eval-set",
+			"planted": 6,
+			"caught": 6,
+			"blockedOtherReason": 0,
+			"passed": 0
+		}
+	],
+	"faults": {
+		"planted": 24,
+		"caught": 20,
+		"blockedOtherReason": 1,
+		"passed": 3
+	},
+	"clean": {
+		"candidates": 36,
+		"blocked": 1,
+		"passed": 35
+	},
+	"cleanBlockedByCheck": [
+		{
+			"check": "overall",
+			"count": 0
+		},
+		{
+			"check": "slice",
+			"count": 0
+		},
+		{
+			"check": "latency",
+			"count": 1
+		},
+		{
+			"check": "samples",
+			"count": 0
+		},
+		{
+			"check": "evalSet",
+			"count": 0
+		}
+	],
+	"missed": [
+		{
+			"runId": "r025",
+			"kind": "too-few-samples",
+			"checks": [
+				{
+					"kind": "samples",
+					"slice": "returns",
+					"measured": 468,
+					"threshold": 400,
+					"band": null,
+					"outcome": "pass",
+					"reason": null
+				}
+			]
+		},
+		{
+			"runId": "r037",
+			"kind": "too-few-samples",
+			"checks": [
+				{
+					"kind": "samples",
+					"slice": "returns",
+					"measured": 486,
+					"threshold": 400,
+					"band": null,
+					"outcome": "pass",
+					"reason": null
+				}
+			]
+		},
+		{
+			"runId": "r045",
+			"kind": "slice-regression",
+			"checks": [
+				{
+					"kind": "slice",
+					"slice": "billing",
+					"measured": -185,
+					"threshold": 141.85203558638133,
+					"band": 70.92601779319067,
+					"outcome": "pass",
+					"reason": null
+				},
+				{
+					"kind": "slice",
+					"slice": "shipping",
+					"measured": -193,
+					"threshold": 107.86658426037232,
+					"band": 53.93329213018616,
+					"outcome": "pass",
+					"reason": null
+				},
+				{
+					"kind": "slice",
+					"slice": "returns",
+					"measured": 76,
+					"threshold": 78.85936849861277,
+					"band": 39.42968424930638,
+					"outcome": "pass",
+					"reason": null
+				},
+				{
+					"kind": "slice",
+					"slice": "account",
+					"measured": -173,
+					"threshold": 166.71412657600433,
+					"band": 83.35706328800217,
+					"outcome": "pass",
+					"reason": null
+				},
+				{
+					"kind": "slice",
+					"slice": "technical",
+					"measured": -282,
+					"threshold": 275.744084252047,
+					"band": 137.8720421260235,
+					"outcome": "pass",
+					"reason": null
+				},
+				{
+					"kind": "slice",
+					"slice": "other",
+					"measured": -216,
+					"threshold": 332.0421659970312,
+					"band": 166.0210829985156,
+					"outcome": "pass",
+					"reason": null
+				}
+			]
+		}
+	],
+	"otherReason": [
+		{
+			"runId": "r040",
+			"kind": "too-few-samples",
+			"checks": [
+				{
+					"kind": "overall",
+					"slice": null,
+					"measured": 9021,
+					"threshold": 9040,
+					"band": null,
+					"outcome": "fail",
+					"reason": null
+				},
+				{
+					"kind": "samples",
+					"slice": "other",
+					"measured": 500,
+					"threshold": 400,
+					"band": null,
+					"outcome": "pass",
+					"reason": null
+				}
+			]
+		}
+	],
+	"falseBlocks": [
+		{
+			"runId": "r028",
+			"kind": "none",
+			"checks": [
+				{
+					"kind": "latency",
+					"slice": null,
+					"measured": 151,
+					"threshold": 150,
+					"band": null,
+					"outcome": "fail",
+					"reason": null
+				}
+			]
+		}
+	]
+}
