@@ -1,6 +1,6 @@
 # runledger
 
-A model registry with a promotion gate that runs in the browser, over invented training runs. Today it is an empty shell: one page, built and deployed through the same checks every later change will pass. It was not checked with a screen reader or in browsers other than Chromium. All data is invented.
+A model registry with a promotion gate that runs in the browser, over invented training runs. Today it lists 61 invented runs (one production model and 60 candidates) in a registry table with each run's stage, configuration, overall accuracy and latency; the promotion gate comes next. The runs come from a seeded generator in the repository, so they are the same on every machine. No model was trained. It was not checked with a screen reader or in browsers other than Chromium. All data is invented.
 
 Live: https://wolfwdavid.github.io/runledger/
 

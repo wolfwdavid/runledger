@@ -25,6 +25,16 @@ const CORE_IMPORTS = {
 	message: 'Core is framework-free.'
 };
 
+const TRUTH_IMPORTS = {
+	group: ['**/truth.ts'],
+	message: 'Only the report code reads the truth record.'
+};
+
+const TRUTH_NAME = {
+	selector: 'Identifier[name=/^(truth|Truth|TRUTH|FaultKind|FAULT_KINDS)$/]',
+	message: 'Only the generator, truth.ts and tests name the truth record.'
+};
+
 export default tseslint.config(
 	{
 		ignores: [
@@ -89,6 +99,49 @@ export default tseslint.config(
 		files: ['src/lib/core/**/*.ts'],
 		rules: {
 			'no-restricted-imports': ['error', { patterns: [CORE_IMPORTS] }]
+		}
+	},
+	{
+		// Nothing in core but the generator, truth.ts and tests may read or name the truth record.
+		files: ['src/lib/core/**/*.ts'],
+		ignores: ['src/lib/core/generator.ts', 'src/lib/core/truth.ts', 'src/lib/core/**/*.test.ts'],
+		rules: {
+			'no-restricted-imports': ['error', { patterns: [CORE_IMPORTS, TRUTH_IMPORTS] }],
+			'no-restricted-syntax': ['error', ...CORE_SYNTAX, TRUTH_NAME]
+		}
+	},
+	{
+		files: ['src/lib/core/gate.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						CORE_IMPORTS,
+						TRUTH_IMPORTS,
+						{
+							group: ['**/generator.ts', '**/runs.ts'],
+							message: 'The gate sees only the runs and the policy it is passed.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		// Pages, UI, data and the browser tests never learn which runs are faulty.
+		files: ['src/routes/**', 'src/lib/ui/**', 'src/lib/data/**', 'e2e/**'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						TRUTH_IMPORTS,
+						{ group: ['**/generator.ts'], message: 'Pages read the run list, not the generator.' }
+					]
+				}
+			],
+			'no-restricted-syntax': ['error', TRUTH_NAME]
 		}
 	}
 );
