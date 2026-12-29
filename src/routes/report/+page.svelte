@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { reportFixed } from '#lib/core/report.ts';
-	import { KIND_NAMES, ratioText } from '#lib/ui/report-text.ts';
+	import { checkCells } from '#lib/ui/checks.ts';
+	import { percent } from '#lib/ui/format.ts';
+	import { CHECK_NAMES, KIND_NAMES, ratioText } from '#lib/ui/report-text.ts';
 
 	// Computed once from the bundled runs and the default policy; nothing on this page changes it.
 	const results = reportFixed();
@@ -9,6 +11,33 @@
 	const faultRows = [
 		...results.kinds.map((entry) => ({ name: KIND_NAMES[entry.kind], ...entry })),
 		{ name: 'All planted faults', ...results.faults }
+	];
+
+	const { production, policy, faults, clean } = results;
+	const floorText =
+		`The production run ${production.id} scores ${percent(production.overallBp)} overall, ` +
+		`${production.overallBp - policy.minOverallBp} bp above the policy's floor of ` +
+		`${percent(policy.minOverallBp)}.`;
+
+	const lists = [
+		{
+			id: 'missed-heading',
+			title: 'Planted faults that passed the gate',
+			sentence: `${ratioText({ count: faults.passed, of: faults.planted })} planted faults passed the gate.`,
+			entries: results.missed
+		},
+		{
+			id: 'other-reason-heading',
+			title: 'Planted faults blocked for another reason',
+			sentence: `${ratioText({ count: faults.blockedOtherReason, of: faults.planted })} planted faults were blocked while the check for their own fault passed. They are not counted as caught.`,
+			entries: results.otherReason
+		},
+		{
+			id: 'false-blocks-heading',
+			title: 'Clean candidates wrongly blocked',
+			sentence: `${ratioText({ count: clean.blocked, of: clean.candidates })} clean candidates were blocked.`,
+			entries: results.falseBlocks
+		}
 	];
 
 	let section: HTMLElement | undefined = $state();
@@ -94,6 +123,70 @@
 		fault is. Its row shows that the rule exists, not that the gate is good at finding anything.
 	</p>
 
+	<div class="scroll">
+		<table>
+			<caption>Checks that blocked clean candidates</caption>
+			<thead>
+				<tr>
+					<th scope="col">Check</th>
+					<th scope="col">Clean candidates it blocked</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each results.cleanBlockedByCheck as row (row.check)}
+					<tr>
+						<th scope="row">{CHECK_NAMES[row.check]}</th>
+						<td>{ratioText({ count: row.count, of: clean.candidates })}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<p>A candidate blocked by two checks is counted in both rows.</p>
+
+	<p>
+		{floorText} The floor was fixed before any run was measured and was not moved afterwards. A clean
+		candidate that scores a little lower than production can fall below it; the first row of the table
+		above counts the clean candidates the overall accuracy check blocked.
+	</p>
+
+	{#each lists as list (list.id)}
+		<section aria-labelledby={list.id}>
+			<h2 id={list.id}>{list.title}</h2>
+			<p>{list.sentence}</p>
+			{#each list.entries as entry (entry.runId)}
+				<h3>
+					{entry.runId}: {entry.kind === 'none' ? 'no planted fault' : KIND_NAMES[entry.kind]}
+				</h3>
+				<div class="scroll">
+					<table>
+						<caption>Checks for {entry.runId}</caption>
+						<thead>
+							<tr>
+								<th scope="col">Check</th>
+								<th scope="col">Measured</th>
+								<th scope="col">Threshold</th>
+								<th scope="col">Outcome</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each entry.checks.map(checkCells) as [name, measured, threshold, outcome] (name)}
+								<tr>
+									<th scope="row">{name}</th>
+									<td>{measured}</td>
+									<td>{threshold}</td>
+									<td>{outcome}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{:else}
+				<p>None.</p>
+			{/each}
+		</section>
+	{/each}
+
 	<details>
 		<summary>What these counts mean</summary>
 		<p>A check did not pass when it failed or could not be computed. Either one blocks.</p>
@@ -117,6 +210,10 @@
 			<dt>Wrongly blocked</dt>
 			<dd>A clean candidate that the gate blocked.</dd>
 		</dl>
+		<p>
+			Each candidate listed on this page is shown with the checks that did not pass and the checks
+			for its own fault kind.
+		</p>
 		<p>
 			Every number is a count over its denominator; the percentage beside it is rounded. A count
 			whose denominator is zero reads "not defined".
