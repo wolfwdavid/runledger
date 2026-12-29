@@ -27,12 +27,22 @@ const CORE_IMPORTS = {
 
 const TRUTH_IMPORTS = {
 	group: ['**/truth.ts'],
-	message: 'Only the report code reads the truth record.'
+	message: 'Only the generator, truth.ts, the report code and tests read the truth record.'
+};
+
+const GENERATOR_IMPORTS = {
+	group: ['**/generator.ts'],
+	message: 'Pages read the run list, not the generator.'
+};
+
+const REPORT_IMPORTS = {
+	group: ['**/report.ts'],
+	message: 'Only the report page reads the gate report.'
 };
 
 const TRUTH_NAME = {
 	selector: 'Identifier[name=/^(truth|Truth|TRUTH|FaultKind|FAULT_KINDS)$/]',
-	message: 'Only the generator, truth.ts and tests name the truth record.'
+	message: 'Only the generator, truth.ts, the report code and tests name the truth record.'
 };
 
 export default tseslint.config(
@@ -102,11 +112,20 @@ export default tseslint.config(
 		}
 	},
 	{
-		// Nothing in core but the generator, truth.ts and tests may read or name the truth record.
+		// Nothing in core but the generator, truth.ts, the report code and tests may read or name the
+		// truth record, and nothing else in core reads the report.
 		files: ['src/lib/core/**/*.ts'],
-		ignores: ['src/lib/core/generator.ts', 'src/lib/core/truth.ts', 'src/lib/core/**/*.test.ts'],
+		ignores: [
+			'src/lib/core/generator.ts',
+			'src/lib/core/truth.ts',
+			'src/lib/core/report.ts',
+			'src/lib/core/**/*.test.ts'
+		],
 		rules: {
-			'no-restricted-imports': ['error', { patterns: [CORE_IMPORTS, TRUTH_IMPORTS] }],
+			'no-restricted-imports': [
+				'error',
+				{ patterns: [CORE_IMPORTS, TRUTH_IMPORTS, REPORT_IMPORTS] }
+			],
 			'no-restricted-syntax': ['error', ...CORE_SYNTAX, TRUTH_NAME]
 		}
 	},
@@ -119,6 +138,7 @@ export default tseslint.config(
 					patterns: [
 						CORE_IMPORTS,
 						TRUTH_IMPORTS,
+						REPORT_IMPORTS,
 						{
 							group: ['**/generator.ts', '**/runs.ts'],
 							message: 'The gate sees only the runs and the policy it is passed.'
@@ -134,14 +154,20 @@ export default tseslint.config(
 		rules: {
 			'no-restricted-imports': [
 				'error',
-				{
-					patterns: [
-						TRUTH_IMPORTS,
-						{ group: ['**/generator.ts'], message: 'Pages read the run list, not the generator.' }
-					]
-				}
+				{ patterns: [TRUTH_IMPORTS, GENERATOR_IMPORTS] }
 			],
 			'no-restricted-syntax': ['error', TRUTH_NAME]
+		}
+	},
+	{
+		// Only the report page reads the gate report: no other page, UI or data file does.
+		files: ['src/routes/**', 'src/lib/ui/**', 'src/lib/data/**'],
+		ignores: ['src/routes/report/**'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{ patterns: [TRUTH_IMPORTS, GENERATOR_IMPORTS, REPORT_IMPORTS] }
+			]
 		}
 	}
 );

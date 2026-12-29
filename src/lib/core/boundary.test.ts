@@ -18,7 +18,9 @@ const GATE = 'src/lib/core/gate.ts';
 const RUNS = 'src/lib/core/runs.ts';
 const POLICY = 'src/lib/core/policy.ts';
 const GENERATOR = 'src/lib/core/generator.ts';
+const REPORT = 'src/lib/core/report.ts';
 const PAGE = 'src/routes/+page.svelte';
+const REPORT_PAGE = 'src/routes/report/+page.svelte';
 const IMPORTS = 'no-restricted-imports';
 const SYNTAX = 'no-restricted-syntax';
 
@@ -88,6 +90,48 @@ describe('pages, UI, data and browser tests never learn which runs are faulty', 
 	}
 });
 
+describe('only the report code reads the truth record, and only the report page reads the report', () => {
+	for (const specifier of ['./truth.ts', './generator.ts', './runs.ts', './gate.ts']) {
+		it(`the report code may import ${specifier}`, probe, async () => {
+			expect(await banned(importOf(specifier), REPORT, IMPORTS)).toBe(false);
+		});
+	}
+	for (const source of ['const truth = 1;', "import type { FaultKind } from './generator.ts';"]) {
+		it(`the report code may hold: ${source}`, probe, async () => {
+			expect(await banned(source, REPORT, SYNTAX)).toBe(false);
+		});
+	}
+
+	for (const filePath of [GATE, RUNS, POLICY, 'src/lib/core/schemas.ts']) {
+		it(`${filePath} may not import ./report.ts`, probe, async () => {
+			expect(await banned(importOf('./report.ts'), filePath, IMPORTS)).toBe(true);
+		});
+	}
+
+	const OUTSIDE: [string, (source: string) => string][] = [
+		[PAGE, inPage],
+		['src/lib/ui/probe.ts', (source) => source],
+		['src/lib/data/policy.ts', (source) => source]
+	];
+	for (const [filePath, wrap] of OUTSIDE) {
+		it(`${filePath} may not import #lib/core/report.ts`, probe, async () => {
+			expect(await banned(wrap(importOf('#lib/core/report.ts')), filePath, IMPORTS)).toBe(true);
+		});
+	}
+
+	it('the report page may import #lib/core/report.ts', probe, async () => {
+		expect(await banned(inPage(importOf('#lib/core/report.ts')), REPORT_PAGE, IMPORTS)).toBe(false);
+	});
+	for (const name of ['truth.ts', 'generator.ts']) {
+		it(`the report page may not import #lib/core/${name}`, probe, async () => {
+			expect(await banned(inPage(importOf('#lib/core/' + name)), REPORT_PAGE, IMPORTS)).toBe(true);
+		});
+	}
+	it('the report page may not hold: const truth = 1;', probe, async () => {
+		expect(await banned(inPage('const truth = 1;'), REPORT_PAGE, SYNTAX)).toBe(true);
+	});
+});
+
 // Adding a rule for one file replaces the options of the same rule set earlier.
 // These show the earlier bans are still in force where rules were added.
 describe('the earlier bans still hold', () => {
@@ -108,7 +152,7 @@ describe('the earlier bans still hold', () => {
 		["console.log('a');", 'no-console']
 	];
 
-	for (const filePath of [GATE, RUNS, GENERATOR]) {
+	for (const filePath of [GATE, RUNS, GENERATOR, REPORT]) {
 		for (const [source, ruleId] of [...CORE_ONLY, ...EVERYWHERE]) {
 			it(`${filePath}: ${source}`, probe, async () => {
 				expect(await banned(source, filePath, ruleId)).toBe(true);
@@ -116,9 +160,11 @@ describe('the earlier bans still hold', () => {
 		}
 	}
 
-	for (const [source, ruleId] of EVERYWHERE) {
-		it(`${PAGE}: ${source}`, probe, async () => {
-			expect(await banned(inPage(source), PAGE, ruleId)).toBe(true);
-		});
+	for (const filePath of [PAGE, REPORT_PAGE]) {
+		for (const [source, ruleId] of EVERYWHERE) {
+			it(`${filePath}: ${source}`, probe, async () => {
+				expect(await banned(inPage(source), filePath, ruleId)).toBe(true);
+			});
+		}
 	}
 });

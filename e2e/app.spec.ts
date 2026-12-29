@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import type { Results } from '../src/lib/core/report.ts';
+import { KIND_NAMES, ratioText } from '../src/lib/ui/report-text.ts';
 
 let failedResponses: string[];
 let consoleErrors: string[];
@@ -200,4 +204,97 @@ test('the status region is the only one', async ({ page }) => {
 	await expect(page.getByRole('status')).toHaveCount(1);
 	await decide(page, 'r001');
 	await expect(page.getByRole('status')).toHaveCount(1);
+});
+
+async function readyReport(page: Page) {
+	await page.goto('./report');
+	await page.locator('section[data-ready]').waitFor();
+}
+
+// The committed results file, read from disk: the page must show exactly these counts.
+const committed = () =>
+	JSON.parse(
+		readFileSync(fileURLToPath(new URL('../src/lib/data/results.json', import.meta.url)), 'utf8')
+	) as Results;
+
+test('the registry and the gate report link to each other', async ({ page }) => {
+	await ready(page);
+	const nav = page.getByRole('navigation', { name: 'Pages' });
+	await nav.getByRole('link', { name: 'Gate report', exact: true }).click();
+	await page.locator('section[data-ready]').waitFor();
+	expect(new URL(page.url()).pathname).toBe('/runledger/report');
+	await expect(page.locator('h1')).toHaveText('Gate report');
+	await expect(page.getByText('All data on this page is invented.')).toBeVisible();
+	await nav.getByRole('link', { name: 'Registry', exact: true }).click();
+	await page.locator('form[data-ready]').waitFor();
+	expect(new URL(page.url()).pathname).toBe('/runledger/');
+});
+
+test('planted-fault counts equal the committed results file', async ({ page }) => {
+	const { kinds, faults } = committed();
+	await readyReport(page);
+	const caption = 'Planted faults under the default policy';
+	const table = page.getByRole('table', { name: caption });
+	await expect(table.locator('thead th')).toHaveText([
+		'Fault kind',
+		'Caught',
+		'Blocked for another reason',
+		'Passed the gate'
+	]);
+	const line = (
+		name: string,
+		entry: { planted: number; caught: number; blockedOtherReason: number; passed: number }
+	) => [
+		name,
+		ratioText({ count: entry.caught, of: entry.planted }),
+		ratioText({ count: entry.blockedOtherReason, of: entry.planted }),
+		ratioText({ count: entry.passed, of: entry.planted })
+	];
+	expect(await rows(page, caption)).toEqual([
+		...kinds.map((entry) => line(KIND_NAMES[entry.kind], entry)),
+		line('All planted faults', faults)
+	]);
+	await expect(table.locator('tbody tr > th[scope="row"]:first-child')).toHaveCount(
+		kinds.length + 1
+	);
+});
+
+test('clean-candidate counts equal the committed results file', async ({ page }) => {
+	const { clean } = committed();
+	await readyReport(page);
+	const caption = 'Clean candidates under the default policy';
+	await expect(page.getByRole('table', { name: caption }).locator('thead th')).toHaveText([
+		'Result',
+		'Candidates'
+	]);
+	expect(await rows(page, caption)).toEqual([
+		['Wrongly blocked', ratioText({ count: clean.blocked, of: clean.candidates })],
+		['Passed the gate', ratioText({ count: clean.passed, of: clean.candidates })]
+	]);
+});
+
+test('the page says what is caught by construction, and the definitions are one click away', async ({
+	page
+}) => {
+	await readyReport(page);
+	await expect(page.getByText(/^A stale evaluation set is caught by construction:/)).toBeVisible();
+	const definition = page.locator('dt', { hasText: 'Blocked for another reason' });
+	await expect(definition).toBeHidden();
+	await page.locator('summary', { hasText: 'What these counts mean' }).click();
+	await expect(definition).toBeVisible();
+});
+
+test('the registry still shows no fault kind after the report was visited', async ({ page }) => {
+	await readyReport(page);
+	await page
+		.getByRole('navigation', { name: 'Pages' })
+		.getByRole('link', { name: 'Registry', exact: true })
+		.click();
+	await page.locator('form[data-ready]').waitFor();
+	const text = (await page.getByRole('table', { name: 'Runs' }).textContent()) ?? '';
+	expect(text.length).toBeGreaterThan(0);
+	for (const [kind, name] of Object.entries(KIND_NAMES)) {
+		expect(text).not.toContain(kind);
+		expect(text).not.toContain(name);
+	}
 });
